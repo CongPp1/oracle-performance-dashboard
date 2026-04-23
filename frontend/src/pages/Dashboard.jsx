@@ -3,18 +3,27 @@ import MiniChart from "../components/MiniChart";
 import WaitEventTable from "../components/WaitEventTable";
 import TopSQLTable from "../components/TopSQLtable";
 import SQLDetailModal from "../components/SQLDetailModal";
-import LongActiveSessionChart from "../components/LongActiveSessionChart"; // 🟢 thêm
+import LongActiveSessionChart from "../components/LongActiveSessionChart";
+
+import BlockingTree from "../components/BlockingTree";           // 🔥 NEW
+import useBlockingSession from "../hooks/useBlockingSession";     // 🔥 NEW
+
 import useWebSocketMetric from "../hooks/useWebSocketMetric";
 import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
 export default function Dashboard() {
   const { metrics, history } = useWebSocketMetric();
+
   const [selectedSqlId, setSelectedSqlId] = useState(null);
   const [alerts, setAlerts] = useState([]);
-  const [longActiveData, setLongActiveData] = useState([]); // 🟢 dữ liệu long-active
+  const [longActiveData, setLongActiveData] = useState([]);
 
-  // 🧭 Tạo danh sách thời gian chung cho toàn bộ mini chart
+  const blockingData = useBlockingSession(); // 
+
+  // =========================
+  // Timestamp chuẩn
+  // =========================
   const sharedTimestamps = useMemo(
     () =>
       history.map((h) => {
@@ -34,32 +43,41 @@ export default function Dashboard() {
     [history]
   );
 
-  // ⚠️ Logic kiểm tra cảnh báo
+  // =========================
+  // Alerts
+  // =========================
   useEffect(() => {
     if (!metrics) return;
+
     const newAlerts = [];
+
     if (metrics.cpu_db > 85) {
       newAlerts.push({
         type: "danger",
         msg: `DB CPU quá cao (${metrics.cpu_db.toFixed(1)}%)`,
       });
     }
+
     if (metrics.cpu_host > 90) {
       newAlerts.push({
         type: "warning",
-        msg: `Host CPU sử dụng nhiều (${metrics.cpu_host.toFixed(1)}%)`,
+        msg: `Host CPU cao (${metrics.cpu_host.toFixed(1)}%)`,
       });
     }
+
     if (metrics.active_sessions > 50) {
       newAlerts.push({
         type: "info",
-        msg: `Số lượng Active Sessions cao (${metrics.active_sessions})`,
+        msg: `Active Sessions cao (${metrics.active_sessions})`,
       });
     }
+
     setAlerts(newAlerts);
   }, [metrics]);
 
-  // 🟢 Hàm xác định màu cảnh báo từng card
+  // =========================
+  // Highlight card
+  // =========================
   const getAlertColor = (label) => {
     if (label === "DB CPU (%)" && metrics.cpu_db > 85)
       return "border-red-500 animate-pulse";
@@ -70,7 +88,9 @@ export default function Dashboard() {
     return "border-transparent";
   };
 
-  // 🟢 Gọi API long-active sessions
+  // =========================
+  // Long Active API
+  // =========================
   useEffect(() => {
     async function fetchLongActive() {
       try {
@@ -78,79 +98,43 @@ export default function Dashboard() {
         const json = await res.json();
         setLongActiveData(json.rows || []);
       } catch (err) {
-        console.error("❌ Error fetching long active sessions:", err);
+        console.error("❌ fetch long-active error:", err);
       }
     }
+
     fetchLongActive();
-    const timer = setInterval(fetchLongActive, 5000);
-    return () => clearInterval(timer);
+    const t = setInterval(fetchLongActive, 5000);
+    return () => clearInterval(t);
   }, []);
 
+  // =========================
+  // UI
+  // =========================
   return (
     <div className="p-6 bg-gray-100 min-h-screen relative">
       <h1 className="text-2xl font-bold text-blue-700 mb-6">
         Oracle Performance Dashboard
       </h1>
 
-      {/* ===== Summary Cards ===== */}
+      {/* ===== Summary ===== */}
       <div className="grid grid-cols-6 gap-4 mb-6">
-        <MetricCard
-          label="DB CPU (%)"
-          value={metrics.cpu_db}
-          extraClass={getAlertColor("DB CPU (%)")}
-        />
-        <MetricCard
-          label="Host CPU (%)"
-          value={metrics.cpu_host}
-          extraClass={getAlertColor("Host CPU (%)")}
-        />
-        <MetricCard
-          label="Active Sessions"
-          value={metrics.active_sessions}
-          extraClass={getAlertColor("Active Sessions")}
-        />
+        <MetricCard label="DB CPU (%)" value={metrics.cpu_db} extraClass={getAlertColor("DB CPU (%)")} />
+        <MetricCard label="Host CPU (%)" value={metrics.cpu_host} extraClass={getAlertColor("Host CPU (%)")} />
+        <MetricCard label="Active Sessions" value={metrics.active_sessions} extraClass={getAlertColor("Active Sessions")} />
         <MetricCard label="Logical Reads/s" value={metrics.logical_reads || 0} />
         <MetricCard label="Physical Reads/s" value={metrics.physical_reads || 0} />
-        <MetricCard
-          label="Wait Events"
-          value={metrics.wait_events ? metrics.wait_events.length : 0}
-        />
+        <MetricCard label="Wait Events" value={metrics.wait_events ? metrics.wait_events.length : 0} />
       </div>
 
-      {/* ===== Trend View ===== */}
+      {/* ===== Trends ===== */}
       <div className="grid grid-cols-3 gap-4 mb-8">
+        <MiniChart title="DB CPU (%)" field="cpu_db" data={history} sharedTimestamps={sharedTimestamps} />
+        <MiniChart title="Host CPU (%)" field="cpu_host" data={history} sharedTimestamps={sharedTimestamps} />
+        <MiniChart title="Active Sessions" field="active_sessions" data={history} sharedTimestamps={sharedTimestamps} />
+        <MiniChart title="Logical Reads/s" field="logical_reads" data={history} sharedTimestamps={sharedTimestamps} />
+        <MiniChart title="Physical Reads/s" field="physical_reads" data={history} sharedTimestamps={sharedTimestamps} />
         <MiniChart
-          title="DB CPU (%)"
-          field="cpu_db"
-          data={history}
-          sharedTimestamps={sharedTimestamps}
-        />
-        <MiniChart
-          title="Host CPU (%)"
-          field="cpu_host"
-          data={history}
-          sharedTimestamps={sharedTimestamps}
-        />
-        <MiniChart
-          title="Active Sessions"
-          field="active_sessions"
-          data={history}
-          sharedTimestamps={sharedTimestamps}
-        />
-        <MiniChart
-          title="Logical Reads/s"
-          field="logical_reads"
-          data={history}
-          sharedTimestamps={sharedTimestamps}
-        />
-        <MiniChart
-          title="Physical Reads/s"
-          field="physical_reads"
-          data={history}
-          sharedTimestamps={sharedTimestamps}
-        />
-        <MiniChart
-          title="Wait Events (count)"
+          title="Wait Events"
           field="wait_events_count"
           data={history.map((h) => ({
             ...h,
@@ -160,21 +144,27 @@ export default function Dashboard() {
         />
       </div>
 
-      {/* ===== 🟢 Long Active Session Count Chart ===== */}
-      <div className="mb-8">
+      {/* ===== Charts Section ===== */}
+      <div className="grid grid-cols-2 gap-6 mb-8">
         <LongActiveSessionChart data={longActiveData} />
+
+        <BlockingTree
+          data={blockingData}
+          onSelectSql={(id) => setSelectedSqlId(id)}
+        />
       </div>
 
-      {/* ===== Detail Tables ===== */}
+      {/* ===== Tables ===== */}
       <div className="grid grid-cols-2 gap-6">
         <WaitEventTable events={metrics.wait_events || []} />
+
         <TopSQLTable
           sqlList={metrics.top_sql || []}
           onSelectSql={(id) => setSelectedSqlId(id)}
         />
       </div>
 
-      {/* ===== Modal SQL Detail ===== */}
+      {/* ===== SQL Modal ===== */}
       {selectedSqlId && (
         <SQLDetailModal
           sqlId={selectedSqlId}
@@ -182,7 +172,7 @@ export default function Dashboard() {
         />
       )}
 
-      {/* ===== 🔔 Alert Center ===== */}
+      {/* ===== Alerts ===== */}
       <div className="fixed bottom-4 right-4 z-50 space-y-2">
         <AnimatePresence>
           {alerts.map((a, i) => (

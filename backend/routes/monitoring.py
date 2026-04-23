@@ -1,14 +1,18 @@
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from services.websocket_manager import manager
 from core.config import Config
 from collectors.oracle_collector import OracleCollector
 from fastapi.encoders import jsonable_encoder
-from services.session_service import fetch_long_active_sessions
+
+from services.session_service import fetch_long_active_sessions, get_blocking_sessions
+from db.repository import get_metrics  # 🟣 thêm
 
 router = APIRouter()
 config = Config.from_env()
 
-# Tạo collector dùng chung
+# ==========================
+# Collector
+# ==========================
 oracle_collector = OracleCollector(
     dsn=config.oracle_dns,
     user=config.oracle_user,
@@ -16,50 +20,59 @@ oracle_collector = OracleCollector(
     mode=config.get_oracle_mode()
 )
 
-
 # ==========================
-# 🔹 WebSocket
+# WebSocket
 # ==========================
 @router.websocket("/monitoring/ws")
 async def websocket_endpoint(websocket: WebSocket):
-    """Kênh WebSocket để gửi realtime metrics tới frontend"""
     await manager.connect(websocket)
     try:
         while True:
-            await websocket.receive_text()  # chờ tin nhắn (nếu có)
+            await websocket.receive_text()
     except WebSocketDisconnect:
         await manager.disconnect(websocket)
 
 
 # ==========================
-# 🔹 REST Polling (optional)
+# REST (optional)
 # ==========================
 @router.get("/monitoring/metrics")
 async def get_metrics():
-    """REST API để frontend polling"""
-    return {"status": "ok", "msg": "Metrics will be streamed via WebSocket"}
+    return {"status": "ok", "msg": "Metrics via WebSocket"}
 
 
 # ==========================
-# 🔹 SQL Detail API
+# SQL Detail
 # ==========================
 @router.get("/sql/{sql_id}")
 def get_sql_detail(sql_id: str):
-    """
-    API: Trả về chi tiết SQL + Execution Plan
-    """
     print(f"🔍 API called for SQL_ID={sql_id}")
     data = oracle_collector.get_sql_detail(sql_id)
-    print(f"🟢 Collector returned keys: {list(data.keys()) if data else 'None'}")
     return jsonable_encoder(data)
 
+
 # ==========================
-# 🔹 Active sessions
+# Long Active Sessions
 # ==========================
 @router.get("/sessions/long-active")
-def get_long_active_sessions():
-    """
-    Biểu đồ Long Active Session Count (nhóm theo machine).
-    """
+def get_long_active_sessions_api():
     data = fetch_long_active_sessions()
     return {"count": len(data), "rows": data}
+
+
+# ==========================
+# Blocking Session Tree
+# ==========================
+@router.get("/sessions/blocking")
+def get_blocking_sessions_api():
+    data = get_blocking_sessions()
+    return {"rows": data}
+
+
+# ==========================
+# Metrics History (Repository)
+# ==========================
+@router.get("/metrics/history")
+def get_metrics_history(limit: int = 50):
+    data = get_metrics(limit)
+    return {"rows": data}
